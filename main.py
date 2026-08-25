@@ -1,41 +1,64 @@
-class PNCounter:
-    """PN-Counter (Positive-Negative Counter): Estrutura CRDT para
+"""
+main.py — Demonstração interativa dos CRDTs implementados em crdt.py
 
-    incrementos e decrementos concorrentes sem conflitos.
-    """
+A lógica de negócio (PNCounter, ORSet) vive em crdt.py, separada
+deste script. Isso permite que test_crdt.py importe as classes
+diretamente, sem depender do fluxo de print() daqui.
+"""
 
-    def __init__(self, node_id: str):
-        self.node_id = node_id
-        self.p = {}
-        self.n = {}
+from crdt import PNCounter, ORSet
 
-    def increment(self, amount=1):
-        self.p[self.node_id] = self.p.get(self.node_id, 0) + amount
 
-    def decrement(self, amount=1):
-        self.n[self.node_id] = self.n.get(self.node_id, 0) + amount
+def demo_pn_counter() -> None:
+    print("=" * 60)
+    print("PNCounter — contador distribuído")
+    print("=" * 60)
 
-    def value(self) -> int:
-        return sum(self.p.values()) - sum(self.n.values())
+    node_sp = PNCounter("Node_SP")
+    node_ny = PNCounter("Node_NY")
 
-    def merge(self, other: "PNCounter"):
-        """Funde os estados pegando sempre a maior contagem por nó (Idempotente e Comutativa)."""
-        for node, count in other.p.items():
-            self.p[node] = max(self.p.get(node, 0), count)
-        for node, count in other.n.items():
-            self.n[node] = max(self.n.get(node, 0), count)
+    node_sp.increment(5)
+    node_ny.increment(10)
+    node_ny.decrement(2)
+
+    print(f"Antes do merge -> SP: {node_sp.value()} | NY: {node_ny.value()}")
+
+    node_sp.merge(node_ny)
+    node_ny.merge(node_sp)
+
+    print(f"Depois do merge -> SP: {node_sp.value()} | NY: {node_ny.value()}")
+    print(f"Convergiram para o mesmo ESTADO interno: {node_sp == node_ny}")
+
+
+def demo_or_set() -> None:
+    print()
+    print("=" * 60)
+    print("ORSet — conjunto distribuído com add/remove concorrentes")
+    print("=" * 60)
+
+    set_sp = ORSet("Node_SP")
+    set_ny = ORSet("Node_NY")
+
+    set_sp.add("maca")
+    set_sp.merge(set_ny)
+    set_ny.merge(set_sp)  # sincroniza estado inicial entre os dois nós
+
+    # Cenário de concorrência: SP remove "maca" (só vê a tag que criou).
+    # Ao mesmo tempo, NY -- sem saber da remoção -- readiciona "maca",
+    # gerando uma tag nova.
+    set_sp.remove("maca")
+    set_ny.add("maca")
+
+    print(f"Antes do merge -> SP: {set_sp.value()} | NY: {set_ny.value()}")
+
+    set_sp.merge(set_ny)
+    set_ny.merge(set_sp)
+
+    print(f"Depois do merge -> SP: {set_sp.value()} | NY: {set_ny.value()}")
+    print("'maca' sobrevive: a tag nova do NY nunca foi observada como removida (add-wins).")
+    print(f"Convergiram para o mesmo ESTADO interno: {set_sp == set_ny}")
 
 
 if __name__ == "__main__":
-    node_a = PNCounter("Node_SP")
-    node_b = PNCounter("Node_NY")
-
-    node_a.increment(5)
-    node_b.increment(10)
-    node_b.decrement(2)
-
-    node_a.merge(node_b)
-    node_b.merge(node_a)
-
-    print(f"Valor Sincronizado SP: {node_a.value()}")
-    print(f"Valor Sincronizado NY: {node_b.value()}")
+    demo_pn_counter()
+    demo_or_set()
